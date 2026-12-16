@@ -1,0 +1,1583 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VÒNG XOAY RUBIK – AI SẼ ĐƯỢC GỌI TÊN?</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js cho mô phỏng khối Rubik 3D -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Canvas Confetti cho hiệu ứng pháo hoa chúc mừng -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <!-- Google Fonts: Be Vietnam Pro cho tiếng Việt chuẩn và sắc nét -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,600;0,700;0,800;0,900;1,700&display=swap" rel="stylesheet">
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        * {
+            font-family: 'Be Vietnam Pro', sans-serif;
+            box-sizing: border-box;
+            user-select: none;
+        }
+
+        body {
+            background: radial-gradient(circle at 50% 35%, #1e293b 0%, #0f172a 55%, #020617 100%);
+            color: #f8fafc;
+            overflow-x: hidden;
+            min-height: 100vh;
+            margin: 0;
+        }
+
+        /* Hiệu ứng ánh sáng hào quang phía sau Rubik */
+        .rubik-glow {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 340px;
+            height: 340px;
+            background: radial-gradient(circle, rgba(56, 189, 248, 0.25) 0%, rgba(168, 85, 247, 0.15) 45%, transparent 70%);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 0;
+            transition: all 0.5s ease;
+        }
+
+        .rubik-glow.spinning {
+            width: 440px;
+            height: 440px;
+            background: radial-gradient(circle, rgba(250, 204, 21, 0.35) 0%, rgba(244, 63, 94, 0.25) 45%, transparent 70%);
+            animation: pulseGlow 1s infinite alternate;
+        }
+
+        @keyframes pulseGlow {
+            from { transform: translate(-50%, -50%) scale(0.95); opacity: 0.7; }
+            to { transform: translate(-50%, -50%) scale(1.1); opacity: 1; }
+        }
+
+        /* Nút bấm 3D phong cách trò chơi */
+        .btn-game {
+            transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+            position: relative;
+            top: 0;
+        }
+
+        .btn-game:active:not(:disabled) {
+            top: 4px;
+            box-shadow: 0 1px 0 rgba(0, 0, 0, 0.4) !important;
+        }
+
+        .btn-game:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+            filter: grayscale(40%);
+        }
+
+        .btn-start {
+            background: linear-gradient(180deg, #22c55e 0%, #16a34a 100%);
+            box-shadow: 0 5px 0 #14532d, 0 10px 20px rgba(34, 197, 94, 0.35);
+        }
+
+        .btn-stop {
+            background: linear-gradient(180deg, #ef4444 0%, #dc2626 100%);
+            box-shadow: 0 5px 0 #7f1d1d, 0 10px 20px rgba(239, 68, 68, 0.35);
+        }
+
+        .btn-reselect {
+            background: linear-gradient(180deg, #f59e0b 0%, #d97706 100%);
+            box-shadow: 0 5px 0 #78350f, 0 10px 20px rgba(245, 158, 11, 0.35);
+        }
+
+        .btn-refresh {
+            background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+            box-shadow: 0 4px 0 #1e3a8a;
+        }
+
+        /* Hiệu ứng chữ kết quả phóng to */
+        @keyframes popWinner {
+            0% { transform: scale(0.3); opacity: 0; }
+            60% { transform: scale(1.08); opacity: 1; }
+            80% { transform: scale(0.97); }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        .animate-winner {
+            animation: popWinner 0.65s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+        }
+
+        /* Hiệu ứng viền sáng cho thẻ tên người chiến thắng */
+        .winner-card-glow {
+            box-shadow: 0 0 35px rgba(250, 204, 21, 0.55), inset 0 0 20px rgba(250, 204, 21, 0.25);
+            border: 2px solid #facc15;
+        }
+
+        /* Thanh cuộn tùy chỉnh */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.6);
+            border-radius: 8px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 8px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+
+        /* Canvas container */
+        #rubik-container {
+            width: 100%;
+            height: 100%;
+            cursor: grab;
+        }
+        #rubik-container:active {
+            cursor: grabbing;
+        }
+    </style>
+</head>
+<body class="flex flex-col min-h-screen">
+
+    <!-- HEADER: Tiêu đề và Thanh công cụ nhanh -->
+    <header class="w-full px-4 py-3 bg-slate-900/80 backdrop-blur-md border-b border-slate-700/70 flex flex-wrap items-center justify-between gap-3 z-20">
+        <div class="flex items-center gap-3">
+            <!-- Icon Rubik mini SVG -->
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 via-red-500 to-blue-600 p-0.5 shadow-lg flex items-center justify-center">
+                <div class="w-full h-full bg-slate-900 rounded-[10px] grid grid-cols-2 gap-0.5 p-1">
+                    <span class="bg-red-500 rounded-xs"></span>
+                    <span class="bg-yellow-400 rounded-xs"></span>
+                    <span class="bg-blue-500 rounded-xs"></span>
+                    <span class="bg-emerald-500 rounded-xs"></span>
+                </div>
+            </div>
+            <div>
+                <h1 class="text-lg sm:text-2xl md:text-3xl font-black tracking-wide text-transparent bg-clip-text bg-gradient-to-r from-yellow-300 via-amber-400 to-orange-400 drop-shadow">
+                    VÒNG XOAY RUBIK – AI SẼ ĐƯỢC GỌI TÊN?
+                </h1>
+                <p class="text-xs text-slate-400 hidden sm:block">Công cụ tương tác gọi tên ngẫu nhiên dành cho lớp học THCS</p>
+            </div>
+        </div>
+
+        <!-- Các nút chức năng phụ trên thanh tiêu đề -->
+        <div class="flex items-center gap-2 sm:gap-3">
+            <button id="btn-toggle-sidebar" onclick="toggleSidebar()" class="btn-game px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-semibold text-xs sm:text-sm flex items-center gap-2 shadow">
+                <i id="icon-toggle-sidebar" class="fa-solid fa-eye-slash text-sky-400"></i>
+                <span id="text-toggle-sidebar">ẨN DANH SÁCH</span>
+            </button>
+
+            <button id="btn-open-modal" onclick="openManageModal()" class="btn-game px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 border border-indigo-400/50 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-indigo-900/40">
+                <i class="fa-solid fa-users-gear"></i>
+                <span>QUẢN LÝ DANH SÁCH</span>
+            </button>
+
+            <button id="btn-refresh" onclick="confirmRefreshRound()" class="btn-game btn-refresh px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl text-white font-bold text-xs sm:text-sm flex items-center gap-2">
+                <i class="fa-solid fa-rotate"></i>
+                <span>LÀM MỚI</span>
+            </button>
+
+            <button id="btn-sound" onclick="toggleSound()" title="Bật / Tắt âm thanh" class="btn-game w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-emerald-400 flex items-center justify-center text-lg shadow">
+                <i id="icon-sound" class="fa-solid fa-volume-high"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- MAIN CONTENT: Tỉ lệ tối ưu 16:9 -->
+    <main class="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
+
+        <!-- KHU VỰC CHÍNH: Khối Rubik 3D & Bảng điều khiển (Chiếm phần lớn màn hình) -->
+        <section id="stage-area" class="flex-1 flex flex-col items-center justify-between p-4 sm:p-6 relative transition-all duration-300">
+            
+            <!-- Thống kê nhanh dạng thanh ngang trên cùng -->
+            <div class="w-full max-w-3xl grid grid-cols-3 gap-2 sm:gap-4 z-10">
+                <div class="bg-slate-800/75 backdrop-blur border border-slate-700/80 rounded-2xl p-2.5 sm:p-3 text-center shadow-lg">
+                    <div class="text-[11px] sm:text-xs font-semibold text-slate-400 uppercase tracking-wider">Tổng sĩ số</div>
+                    <div id="stat-total" class="text-xl sm:text-2xl font-black text-white mt-0.5">0</div>
+                </div>
+                <div class="bg-slate-800/75 backdrop-blur border border-emerald-500/30 rounded-2xl p-2.5 sm:p-3 text-center shadow-lg">
+                    <div class="text-[11px] sm:text-xs font-semibold text-emerald-400 uppercase tracking-wider">Chưa được gọi</div>
+                    <div id="stat-remaining" class="text-xl sm:text-2xl font-black text-emerald-400 mt-0.5">0</div>
+                </div>
+                <div class="bg-slate-800/75 backdrop-blur border border-amber-500/30 rounded-2xl p-2.5 sm:p-3 text-center shadow-lg">
+                    <div class="text-[11px] sm:text-xs font-semibold text-amber-400 uppercase tracking-wider">Đã gọi tên</div>
+                    <div id="stat-called" class="text-xl sm:text-2xl font-black text-amber-400 mt-0.5">0</div>
+                </div>
+            </div>
+
+            <!-- Sân khấu khối Rubik 3D ở chính giữa -->
+            <div class="relative w-full flex-1 min-h-[290px] sm:min-h-[360px] flex items-center justify-center my-2">
+                <div id="rubik-glow" class="rubik-glow"></div>
+                <div id="rubik-container" class="w-full h-full max-w-[650px] max-h-[480px] z-10"></div>
+
+                <!-- OVERLAY HIỂN THỊ KẾT QUẢ LỚN Ở TRUNG TÂM -->
+                <div id="result-overlay" class="hidden absolute inset-0 z-20 flex items-center justify-center pointer-events-none px-4">
+                    <div id="result-card" class="pointer-events-auto bg-slate-900/95 backdrop-blur-xl winner-card-glow rounded-3xl px-6 py-6 sm:px-12 sm:py-8 text-center max-w-2xl w-full shadow-2xl transform transition-all">
+                        <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs sm:text-sm font-extrabold tracking-widest uppercase mb-3">
+                            <i class="fa-solid fa-star text-yellow-400 animate-spin"></i>
+                            CHÚC MỪNG! BẠN ĐƯỢC CHỌN!
+                            <i class="fa-solid fa-star text-yellow-400 animate-spin"></i>
+                        </div>
+                        <div id="winner-name-display" class="text-3xl sm:text-5xl md:text-6xl font-black text-transparent bg-clip-text bg-gradient-to-r from-white via-yellow-200 to-amber-400 py-2 leading-tight drop-shadow-md break-words">
+                            TÊN HỌC SINH
+                        </div>
+                        <div class="mt-4 flex justify-center gap-3">
+                            <button onclick="dismissResultOverlay()" class="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-300 text-xs sm:text-sm font-bold transition">
+                                <i class="fa-solid fa-check mr-1.5 text-emerald-400"></i> Tiếp tục lượt mới
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Khu vực trạng thái & Các nút điều khiển chính phía dưới -->
+            <div class="w-full max-w-3xl flex flex-col items-center gap-3 z-20">
+                
+                <!-- Khung hiển thị trạng thái / thông báo -->
+                <div id="status-banner" class="w-full py-3 px-5 rounded-2xl bg-slate-800/90 border border-slate-700 text-center shadow-inner min-h-[54px] flex items-center justify-center">
+                    <span id="status-text" class="text-base sm:text-xl font-bold text-sky-300 tracking-wide">
+                        Nhấn <span class="text-emerald-400 font-black">START</span> để bắt đầu xoay khối Rubik!
+                    </span>
+                </div>
+
+                <!-- Hàng nút điều khiển START / STOP / CHỌN LẠI -->
+                <div class="flex flex-wrap items-center justify-center gap-3 sm:gap-5 w-full mt-1">
+                    <button id="btn-start" onclick="startSpinning()" class="btn-game btn-start px-7 py-3.5 sm:px-10 sm:py-4 rounded-2xl text-white font-black text-base sm:text-xl tracking-wider flex items-center gap-3">
+                        <i class="fa-solid fa-play"></i>
+                        <span>START – BẮT ĐẦU XOAY</span>
+                    </button>
+
+                    <button id="btn-stop" onclick="stopSpinning()" disabled class="btn-game btn-stop px-7 py-3.5 sm:px-10 sm:py-4 rounded-2xl text-white font-black text-base sm:text-xl tracking-wider flex items-center gap-3">
+                        <i class="fa-solid fa-stop"></i>
+                        <span>STOP – DỪNG LẠI</span>
+                    </button>
+
+                    <button id="btn-reselect" onclick="reselectLastStudent()" class="hidden btn-game btn-reselect px-5 py-3.5 sm:px-7 sm:py-4 rounded-2xl text-white font-black text-sm sm:text-lg tracking-wide flex items-center gap-2">
+                        <i class="fa-solid fa-rotate-left"></i>
+                        <span>CHỌN LẠI</span>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- SIDEBAR BÊN PHẢI: Danh sách Chưa gọi & Đã gọi (Có thể ẩn/hiện) -->
+        <aside id="sidebar-panel" class="w-full lg:w-[370px] xl:w-[410px] bg-slate-900/90 backdrop-blur-md border-t lg:border-t-0 lg:border-l border-slate-700/80 flex flex-col max-h-[420px] lg:max-h-none transition-all duration-300 z-10">
+            
+            <!-- Tabs chuyển đổi giữa Chưa gọi và Đã gọi -->
+            <div class="p-3 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-950/50">
+                <div class="flex bg-slate-800 p-1 rounded-xl w-full">
+                    <button id="tab-remaining" onclick="switchSidebarTab('remaining')" class="flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-bold bg-emerald-600 text-white shadow transition">
+                        Chưa gọi (<span id="tab-count-remaining">0</span>)
+                    </button>
+                    <button id="tab-called" onclick="switchSidebarTab('called')" class="flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-bold text-slate-400 hover:text-white transition">
+                        Đã gọi (<span id="tab-count-called">0</span>)
+                    </button>
+                </div>
+            </div>
+
+            <!-- Nội dung danh sách -->
+            <div class="flex-1 overflow-y-auto p-3 space-y-2" id="sidebar-list-container">
+                <!-- Danh sách học sinh sẽ được render bằng JS -->
+            </div>
+
+            <!-- Chân sidebar: Nút mở nhanh quản lý -->
+            <div class="p-3 border-t border-slate-800 bg-slate-950/40 text-center">
+                <button onclick="openManageModal()" class="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-sky-400 font-bold text-xs sm:text-sm transition flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-pen-to-square"></i> Chỉnh sửa / Nhập danh sách lớp
+                </button>
+            </div>
+        </aside>
+
+    </main>
+
+    <!-- MODAL QUẢN LÝ DANH SÁCH HỌC SINH -->
+    <div id="manage-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+        <div class="bg-slate-900 border border-slate-700 rounded-3xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-winner">
+            
+            <!-- Modal Header -->
+            <div class="px-6 py-4 bg-slate-800/90 border-b border-slate-700 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center text-white text-lg">
+                        <i class="fa-solid fa-users"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-lg sm:text-xl font-black text-white">QUẢN LÝ DANH SÁCH HỌC SINH</h2>
+                        <p class="text-xs text-slate-400">Tổng số hiện có: <span id="modal-total-count" class="text-amber-400 font-bold">0</span> học sinh</p>
+                    </div>
+                </div>
+                <button onclick="closeManageModal()" class="w-9 h-9 rounded-xl bg-slate-700 hover:bg-rose-600 text-slate-300 hover:text-white flex items-center justify-center transition">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="flex-1 overflow-y-auto p-4 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
+                
+                <!-- Cột trái: Thêm lẻ & Dán hàng loạt -->
+                <div class="space-y-5">
+                    <!-- Thêm từng học sinh -->
+                    <div class="bg-slate-800/60 border border-slate-700/80 p-4 rounded-2xl">
+                        <label class="block text-xs font-bold uppercase tracking-wider text-sky-400 mb-2">
+                            <i class="fa-solid fa-user-plus mr-1"></i> Thêm từng học sinh
+                        </label>
+                        <div class="flex gap-2">
+                            <input type="text" id="input-single-student" placeholder="Nhập họ và tên học sinh..." 
+                                onkeypress="if(event.key === 'Enter') addSingleStudent()"
+                                class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-600 text-white text-sm focus:outline-none focus:border-sky-400">
+                            <button onclick="addSingleStudent()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm whitespace-nowrap transition shadow">
+                                THÊM HỌC SINH
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Dán danh sách nhiều học sinh -->
+                    <div class="bg-slate-800/60 border border-slate-700/80 p-4 rounded-2xl flex flex-col">
+                        <label class="block text-xs font-bold uppercase tracking-wider text-amber-400 mb-1">
+                            <i class="fa-solid fa-paste mr-1"></i> Nhập / Dán danh sách nhiều học sinh
+                        </label>
+                        <p class="text-[11px] text-slate-400 mb-2">Dán danh sách từ Excel hoặc Word (mỗi học sinh một dòng):</p>
+                        <textarea id="textarea-bulk-students" rows="7" placeholder="Nguyễn Văn An&#10;Trần Thị Bình&#10;Lê Hoàng Cường&#10;Phạm Minh Dung..." 
+                            class="w-full p-3 rounded-xl bg-slate-900 border border-slate-600 text-white text-sm focus:outline-none focus:border-amber-400 resize-none mb-3"></textarea>
+                        
+                        <div class="flex flex-wrap gap-2">
+                            <button onclick="importBulkStudents(false)" class="flex-1 py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs sm:text-sm transition shadow">
+                                <i class="fa-solid fa-file-import mr-1"></i> NHẬP DANH SÁCH (THÊM VÀO)
+                            </button>
+                            <button onclick="importBulkStudents(true)" class="py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs sm:text-sm transition shadow" title="Xóa danh sách cũ và thay bằng danh sách mới này">
+                                THAY THẾ TOÀN BỘ
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Nút khôi phục danh sách mẫu / Xóa toàn bộ -->
+                    <div class="flex items-center justify-between gap-2 pt-1">
+                        <button onclick="loadSampleStudents()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-300 text-xs font-semibold transition">
+                            <i class="fa-solid fa-wand-magic-sparkles mr-1 text-purple-400"></i> Nạp danh sách mẫu (54 HS)
+                        </button>
+                        <button onclick="clearAllStudents()" class="px-3.5 py-2 rounded-xl bg-rose-950/70 hover:bg-rose-800 border border-rose-700/70 text-rose-300 text-xs font-semibold transition">
+                            <i class="fa-solid fa-trash-can mr-1"></i> Xóa toàn bộ danh sách
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Cột phải: Danh sách hiện tại (Cho phép sửa & xóa từng tên) -->
+                <div class="bg-slate-800/60 border border-slate-700/80 p-4 rounded-2xl flex flex-col h-[400px] md:h-auto">
+                    <div class="flex items-center justify-between mb-3">
+                        <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                            <i class="fa-solid fa-list-ol mr-1"></i> Danh sách lớp hiện tại
+                        </span>
+                        <span class="text-[11px] text-slate-400">Nhấn vào tên để sửa trực tiếp</span>
+                    </div>
+                    <div id="modal-student-list" class="flex-1 overflow-y-auto space-y-2 pr-1">
+                        <!-- Render danh sách học sinh trong modal -->
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="px-6 py-3.5 bg-slate-800/90 border-t border-slate-700 flex justify-end">
+                <button onclick="closeManageModal()" class="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg transition">
+                    <i class="fa-solid fa-check mr-1.5"></i> HOÀN TẤT & ĐÓNG
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- HỘP THOẠI THÔNG BÁO / XÁC NHẬN TÙY CHỈNH (Thay thế hoàn toàn alert/confirm) -->
+    <div id="custom-dialog" class="hidden fixed inset-0 z-[60] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-6 shadow-2xl text-center animate-winner">
+            <div id="dialog-icon" class="w-12 h-12 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center mx-auto mb-3 text-2xl">
+                <i class="fa-solid fa-circle-exclamation"></i>
+            </div>
+            <h3 id="dialog-title" class="text-lg font-black text-white mb-2">Thông báo</h3>
+            <p id="dialog-message" class="text-sm text-slate-300 mb-6 leading-relaxed">Nội dung thông báo</p>
+            <div id="dialog-actions" class="flex justify-center gap-3">
+                <!-- Các nút hành động render bằng JS -->
+            </div>
+        </div>
+    </div>
+
+    <!-- TOAST THÔNG BÁO NHANH -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-[70] flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- MODAL NHẬP MẬT KHẨU BẢO VỆ DANH SÁCH -->
+    <div id="password-modal" class="hidden fixed inset-0 z-[65] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-3xl max-w-sm w-full p-6 shadow-2xl text-center animate-winner">
+            <div class="w-12 h-12 rounded-2xl bg-indigo-500/20 border border-indigo-500/40 text-indigo-400 flex items-center justify-center mx-auto mb-3 text-xl">
+                <i class="fa-solid fa-lock"></i>
+            </div>
+            <h3 class="text-lg font-black text-white mb-1">XÁC THỰC GIÁO VIÊN</h3>
+            <p class="text-xs text-slate-400 mb-4">Vui lòng nhập mật khẩu để mở khóa quản lý danh sách học sinh</p>
+            <input type="password" id="input-admin-password" placeholder="Nhập mật khẩu..."
+                onkeypress="if(event.key === 'Enter') verifyAdminPassword()"
+                class="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-600 text-white text-center font-bold tracking-wider focus:outline-none focus:border-indigo-400 mb-2">
+            <p id="password-error-msg" class="hidden text-xs text-rose-400 font-semibold mb-3">
+                <i class="fa-solid fa-circle-exclamation mr-1"></i> Mật khẩu không chính xác!
+            </p>
+            <div class="flex gap-2.5 mt-3">
+                <button onclick="closePasswordModal()" class="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-300 font-bold text-sm transition">
+                    Hủy
+                </button>
+                <button onclick="verifyAdminPassword()" class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm transition shadow-lg">
+                    Xác nhận
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /* ============================================================================
+           1. QUẢN LÝ TRẠNG THÁI & DỮ LIỆU HỌC SINH (TỐI ĐA 54 Ô MẶT RUBIK 3x3x3)
+           ============================================================================ */
+        const MAX_RUBIK_STICKERS = 54; // 6 mặt x 9 ô = 54 ô vuông trên khối Rubik 3x3x3
+        const ADMIN_PASSWORD = 'Phuong123@';
+        let isManageUnlocked = false;
+
+        const SAMPLE_STUDENTS = [
+            "Nguyễn Minh An", "Trần Bảo Anh", "Lê Hoàng Bách", "Phạm Gia Bảo", "Hoàng Thùy Chi", "Vũ Đức Cường", "Đặng Khánh Dung", "Bùi Quang Dũng", "Đỗ Hải Đăng",
+            "Ngô Phương Giang", "Dương Gia Hân", "Lý Minh Hiếu", "Nguyễn Ngọc Hân", "Trần Tuấn Kiệt", "Lê Thanh Lam", "Phạm Khánh Linh", "Hoàng Nhật Minh", "Vũ Thảo My",
+            "Đặng Hoàng Nam", "Bùi Bảo Ngọc", "Đỗ Minh Nguyên", "Ngô Quỳnh Như", "Dương Phúc Nguyên", "Lý Anh Quân", "Nguyễn Phương Thảo", "Trần Đức Thắng", "Lê Minh Thư",
+            "Phạm Anh Thư", "Hoàng Bảo Trâm", "Vũ Quốc Trung", "Đặng Thanh Trúc", "Bùi Khánh Vy", "Đỗ Hoàng Yến", "Ngô Gia Huy", "Dương Minh Khang", "Lý Bảo Khánh",
+            "Nguyễn Thảo Linh", "Trần Gia Linh", "Lê Hoàng Long", "Phạm Minh Nhật", "Hoàng Phương Nhi", "Vũ Tấn Phát", "Đặng Minh Quân", "Bùi Thanh Sơn", "Đỗ Minh Tâm",
+            "Ngô Anh Tuấn", "Dương Khánh Vân", "Lý Hải Yến", "Nguyễn Đức Anh", "Trần Ngọc Ánh", "Lê Minh Châu", "Phạm Hoàng Dương", "Hoàng Gia Hưng", "Vũ Ngọc Lan"
+        ];
+
+        let appState = {
+            students: [], // Mảng object: { id, name, called }
+            gameState: 'IDLE', // 'IDLE' | 'SPINNING' | 'DECELERATING' | 'RESULT'
+            lastSelectedId: null,
+            soundEnabled: true,
+            sidebarVisible: true,
+            activeTab: 'remaining' // 'remaining' | 'called'
+        };
+
+        // Khởi tạo danh sách mặc định 54 học sinh phủ kín 6 mặt Rubik
+        function initDefaultData() {
+            appState.students = SAMPLE_STUDENTS.map((name, index) => ({
+                id: 'stu_' + Date.now() + '_' + index,
+                name: name,
+                called: false
+            }));
+            updateAllUI();
+        }
+
+        /* ============================================================================
+           2. HỆ THỐNG ÂM THANH TỔNG HỢP (WEB AUDIO API - KHÔNG CẦN FILE NGOÀI)
+           ============================================================================ */
+        class SoundManager {
+            constructor() {
+                this.ctx = null;
+                this.tickTimer = null;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioContext();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            // Âm thanh khi nhấn START (hiệu ứng lên cao hào hứng)
+            playStartSound() {
+                if (!appState.soundEnabled) return;
+                this.init();
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(260, now);
+                osc.frequency.exponentialRampToValueAtTime(680, now + 0.35);
+
+                gain.gain.setValueAtTime(0.25, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.36);
+            }
+
+            // Tiếng lách cách xoay khối Rubik
+            playTick(pitch = 450) {
+                if (!appState.soundEnabled) return;
+                this.init();
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(pitch, now);
+                osc.frequency.exponentialRampToValueAtTime(140, now + 0.045);
+
+                gain.gain.setValueAtTime(0.12, now);
+                gain.gain.exponentialRampToValueAtTime(0.005, now + 0.045);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.05);
+            }
+
+            // Âm thanh khi nhấn STOP (bắt đầu giảm tốc)
+            playStopTriggerSound() {
+                if (!appState.soundEnabled) return;
+                this.init();
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(520, now);
+                osc.frequency.exponentialRampToValueAtTime(280, now + 0.25);
+
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.26);
+            }
+
+            // Âm thanh chúc mừng Fanfare vui nhộn khi công bố tên học sinh
+            playWinFanfare() {
+                if (!appState.soundEnabled) return;
+                this.init();
+                const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+                const times = [0, 0.11, 0.22, 0.35];
+                const durations = [0.15, 0.15, 0.18, 0.65];
+
+                notes.forEach((freq, i) => {
+                    const now = this.ctx.currentTime + times[i];
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = i === 3 ? 'triangle' : 'sine';
+                    osc.frequency.setValueAtTime(freq, now);
+
+                    gain.gain.setValueAtTime(0.01, now);
+                    gain.gain.linearRampToValueAtTime(0.28, now + 0.03);
+                    gain.gain.exponentialRampToValueAtTime(0.005, now + durations[i]);
+
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + durations[i] + 0.02);
+                });
+            }
+        }
+
+        const soundFX = new SoundManager();
+
+        function toggleSound() {
+            appState.soundEnabled = !appState.soundEnabled;
+            const icon = document.getElementById('icon-sound');
+            const btn = document.getElementById('btn-sound');
+            if (appState.soundEnabled) {
+                icon.className = 'fa-solid fa-volume-high';
+                btn.classList.replace('text-slate-500', 'text-emerald-400');
+                showToast('Đã bật âm thanh hiệu ứng');
+            } else {
+                icon.className = 'fa-solid fa-volume-xmark';
+                btn.classList.replace('text-emerald-400', 'text-slate-500');
+                showToast('Đã tắt âm thanh');
+            }
+        }
+
+        /* ============================================================================
+           3. KHỞI TẠO & MÔ PHỎNG KHỐI RUBIK 3D BẰNG THREE.JS
+           ============================================================================ */
+        let scene, camera, renderer, rubikGroup;
+        let cubies = []; // 27 khối vuông nhỏ tạo nên khối Rubik 3x3x3
+        let isDragging = false;
+        let prevMouse = { x: 0, y: 0 };
+
+        // Biến điều khiển hoạt ảnh xoay
+        let spinSpeed = { x: 0, y: 0, z: 0 };
+        let targetSpinSpeed = { x: 0, y: 0, z: 0 };
+        let activeSlice = null; // Lưu trạng thái xoay từng tầng (xáo trộn mặt Rubik)
+        let tickAccumulator = 0;
+
+        function initRubik3D() {
+            const container = document.getElementById('rubik-container');
+            const width = container.clientWidth || 500;
+            const height = container.clientHeight || 400;
+
+            scene = new THREE.Scene();
+
+            camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
+            camera.position.set(0, 0, 8.6);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(width, height);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            container.innerHTML = '';
+            container.appendChild(renderer.domElement);
+
+            // Hệ thống ánh sáng giúp màu Rubik rực rỡ và có chiều sâu
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.88);
+            scene.add(ambientLight);
+
+            const dirLight1 = new THREE.DirectionalLight(0xffffff, 0.55);
+            dirLight1.position.set(6, 10, 8);
+            scene.add(dirLight1);
+
+            const dirLight2 = new THREE.DirectionalLight(0xe0f2fe, 0.35);
+            dirLight2.position.set(-6, -8, -5);
+            scene.add(dirLight2);
+
+            rubikGroup = new THREE.Group();
+            rubikGroup.rotation.set(0.45, -0.65, 0.15);
+            scene.add(rubikGroup);
+
+            buildRubiksCube();
+
+            // Tương tác xoay khối Rubik bằng chuột / cảm ứng khi ở trạng thái chờ
+            const domEl = renderer.domElement;
+            domEl.addEventListener('mousedown', (e) => {
+                isDragging = true;
+                prevMouse = { x: e.clientX, y: e.clientY };
+            });
+            window.addEventListener('mouseup', () => { isDragging = false; });
+            window.addEventListener('mousemove', (e) => {
+                if (!isDragging || appState.gameState === 'SPINNING' || appState.gameState === 'DECELERATING') return;
+                const dx = e.clientX - prevMouse.x;
+                const dy = e.clientY - prevMouse.y;
+                rubikGroup.rotation.y += dx * 0.008;
+                rubikGroup.rotation.x += dy * 0.008;
+                prevMouse = { x: e.clientX, y: e.clientY };
+            });
+
+            domEl.addEventListener('touchstart', (e) => {
+                if (e.touches.length === 1) {
+                    isDragging = true;
+                    prevMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+                }
+            }, { passive: true });
+            window.addEventListener('touchend', () => { isDragging = false; });
+            window.addEventListener('touchmove', (e) => {
+                if (!isDragging || e.touches.length !== 1 || appState.gameState === 'SPINNING' || appState.gameState === 'DECELERATING') return;
+                const dx = e.touches[0].clientX - prevMouse.x;
+                const dy = e.touches[0].clientY - prevMouse.y;
+                rubikGroup.rotation.y += dx * 0.008;
+                rubikGroup.rotation.x += dy * 0.008;
+                prevMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+            }, { passive: true });
+
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        function onWindowResize() {
+            const container = document.getElementById('rubik-container');
+            if (!container || !renderer || !camera) return;
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+            if (width > 0 && height > 0) {
+                camera.aspect = width / height;
+                camera.updateProjectionMatrix();
+                renderer.setSize(width, height);
+            }
+        }
+
+        // Tạo texture Canvas cho từng ô mặt Rubik có in tên học sinh trực tiếp lên ô màu
+        function createStickerTexture(bgColorHex, textColorHex, studentName, stickerNumber, isCalled) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+
+            // Nền màu ô Rubik
+            ctx.fillStyle = isCalled ? '#334155' : bgColorHex;
+            ctx.fillRect(0, 0, 256, 256);
+
+            // Viền bo nhẹ bên trong tạo chiều sâu
+            ctx.strokeStyle = isCalled ? '#475569' : 'rgba(0,0,0,0.22)';
+            ctx.lineWidth = 14;
+            ctx.strokeRect(7, 7, 242, 242);
+
+            const effectiveTextColor = isCalled ? '#94a3b8' : textColorHex;
+
+            // Số thứ tự ô (1 - 54) ở góc trên
+            ctx.fillStyle = effectiveTextColor;
+            ctx.globalAlpha = 0.65;
+            ctx.font = 'bold 24px "Be Vietnam Pro", sans-serif';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+            ctx.fillText('#' + stickerNumber, 20, 18);
+            ctx.globalAlpha = 1.0;
+
+            if (studentName) {
+                // Tách tên thành các dòng ngắn gọn để hiển thị rõ nét trên ô vuông
+                ctx.fillStyle = effectiveTextColor;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+
+                const words = studentName.trim().split(/\s+/);
+                let lines = [];
+                if (words.length <= 2) {
+                    lines = words;
+                } else {
+                    const mid = Math.ceil(words.length / 2);
+                    lines = [words.slice(0, mid).join(' '), words.slice(mid).join(' ')];
+                }
+
+                const fontSize = lines.some(l => l.length > 10) ? 28 : 34;
+                ctx.font = `800 ${fontSize}px "Be Vietnam Pro", sans-serif`;
+
+                if (lines.length === 1) {
+                    ctx.fillText(lines[0], 128, 134, 215);
+                } else {
+                    ctx.fillText(lines[0], 128, 110, 215);
+                    ctx.fillText(lines[1], 128, 156, 215);
+                }
+
+                // Gạch ngang nếu học sinh đã được gọi
+                if (isCalled) {
+                    ctx.strokeStyle = '#f59e0b';
+                    ctx.lineWidth = 6;
+                    ctx.beginPath();
+                    ctx.moveTo(30, 128);
+                    ctx.lineTo(226, 128);
+                    ctx.stroke();
+                }
+            } else {
+                // Ô trống chưa gán tên
+                ctx.fillStyle = effectiveTextColor;
+                ctx.globalAlpha = 0.35;
+                ctx.font = '700 26px "Be Vietnam Pro", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('TRỐNG', 128, 132);
+                ctx.globalAlpha = 1.0;
+            }
+
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.anisotropy = 4;
+            return texture;
+        }
+
+        // Tạo 27 khối con với 54 mặt ngoài tương ứng tối đa 54 học sinh
+        function buildRubiksCube() {
+            if (!rubikGroup) return;
+
+            // Xóa cũ nếu có
+            while (rubikGroup.children.length > 0) {
+                const child = rubikGroup.children[0];
+                if (child.material && Array.isArray(child.material)) {
+                    child.material.forEach(m => {
+                        if (m.map) m.map.dispose();
+                        m.dispose();
+                    });
+                }
+                rubikGroup.remove(child);
+            }
+            cubies = [];
+            activeSlice = null;
+
+            // 6 màu tiêu chuẩn kèm màu chữ tương phản cao
+            const faceStyles = {
+                right:  { bg: '#ef4444', text: '#ffffff' }, // Đỏ (+X)
+                left:   { bg: '#f97316', text: '#ffffff' }, // Cam (-X)
+                top:    { bg: '#ffffff', text: '#0f172a' }, // Trắng (+Y)
+                bottom: { bg: '#facc15', text: '#0f172a' }, // Vàng (-Y)
+                front:  { bg: '#22c55e', text: '#ffffff' }, // Xanh lá (+Z)
+                back:   { bg: '#3b82f6', text: '#ffffff' }  // Xanh dương (-Z)
+            };
+
+            const coreMaterial = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.1 });
+            const size = 0.95;
+            const gap = 1.02;
+            const geometry = new THREE.BoxGeometry(size, size, size);
+
+            let stickerIndex = 0; // Đếm từ 0 đến 53 (tổng 54 ô ngoài)
+
+            const makeFaceMaterial = (style) => {
+                const student = appState.students[stickerIndex] || null;
+                const tex = createStickerTexture(
+                    style.bg,
+                    style.text,
+                    student ? student.name : null,
+                    stickerIndex + 1,
+                    student ? student.called : false
+                );
+                stickerIndex++;
+                return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.25, metalness: 0.08 });
+            };
+
+            for (let x = -1; x <= 1; x++) {
+                for (let y = -1; y <= 1; y++) {
+                    for (let z = -1; z <= 1; z++) {
+                        const materials = [
+                            x === 1  ? makeFaceMaterial(faceStyles.right)  : coreMaterial,
+                            x === -1 ? makeFaceMaterial(faceStyles.left)   : coreMaterial,
+                            y === 1  ? makeFaceMaterial(faceStyles.top)    : coreMaterial,
+                            y === -1 ? makeFaceMaterial(faceStyles.bottom) : coreMaterial,
+                            z === 1  ? makeFaceMaterial(faceStyles.front)  : coreMaterial,
+                            z === -1 ? makeFaceMaterial(faceStyles.back)   : coreMaterial
+                        ];
+
+                        const mesh = new THREE.Mesh(geometry, materials);
+                        mesh.position.set(x * gap, y * gap, z * gap);
+
+                        // Thêm đường viền đen đậm cho từng ô vuông nhỏ
+                        const edges = new THREE.EdgesGeometry(geometry);
+                        const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x020617, linewidth: 2 }));
+                        mesh.add(line);
+
+                        rubikGroup.add(mesh);
+                        cubies.push(mesh);
+                    }
+                }
+            }
+        }
+
+        // Bắt đầu xoay ngẫu nhiên một tầng của khối Rubik
+        function triggerRandomSliceTurn(speedMultiplier = 1) {
+            if (activeSlice) return;
+            const axes = ['x', 'y', 'z'];
+            const layers = [-1, 0, 1];
+            const axis = axes[Math.floor(Math.random() * axes.length)];
+            const layer = layers[Math.floor(Math.random() * layers.length)];
+            const dir = Math.random() > 0.5 ? 1 : -1;
+            const gap = 1.02;
+
+            // Tìm 9 khối thuộc tầng này
+            const selectedCubes = cubies.filter(c => Math.round(c.position[axis] / gap) === layer);
+
+            activeSlice = {
+                axis: axis,
+                layer: layer,
+                cubes: selectedCubes,
+                currentAngle: 0,
+                targetAngle: (Math.PI / 2) * dir,
+                speed: 0.085 * speedMultiplier * dir
+            };
+        }
+
+        // Cập nhật chuyển động xoay từng tầng
+        function updateSliceAnimation() {
+            if (!activeSlice) return;
+
+            let step = activeSlice.speed;
+            if (Math.abs(activeSlice.currentAngle + step) >= Math.abs(activeSlice.targetAngle)) {
+                step = activeSlice.targetAngle - activeSlice.currentAngle;
+                rotateCubesAroundAxis(activeSlice.cubes, activeSlice.axis, step);
+                // Làm tròn tọa độ để tránh sai số dấu phẩy động sau nhiều lần xoay
+                snapCubiesPositions();
+                activeSlice = null;
+            } else {
+                rotateCubesAroundAxis(activeSlice.cubes, activeSlice.axis, step);
+                activeSlice.currentAngle += step;
+            }
+        }
+
+        function rotateCubesAroundAxis(cubes, axis, angle) {
+            const rotMatrix = new THREE.Matrix4();
+            if (axis === 'x') rotMatrix.makeRotationX(angle);
+            if (axis === 'y') rotMatrix.makeRotationY(angle);
+            if (axis === 'z') rotMatrix.makeRotationZ(angle);
+
+            cubes.forEach(cube => {
+                cube.position.applyMatrix4(rotMatrix);
+                cube.rotateOnWorldAxis(
+                    new THREE.Vector3(axis === 'x' ? 1 : 0, axis === 'y' ? 1 : 0, axis === 'z' ? 1 : 0),
+                    angle
+                );
+            });
+        }
+
+        function snapCubiesPositions() {
+            const gap = 1.02;
+            cubies.forEach(c => {
+                c.position.x = Math.round(c.position.x / gap) * gap;
+                c.position.y = Math.round(c.position.y / gap) * gap;
+                c.position.z = Math.round(c.position.z / gap) * gap;
+            });
+        }
+
+        // Vòng lặp hoạt ảnh chính
+        let decelStartTime = 0;
+        let decelDuration = 2600; // Dừng hoàn toàn sau ~2.6 giây
+        let initialDecelSpeed = { x: 0, y: 0, z: 0 };
+        let slicePauseFrames = 0; // Khoảng nghỉ ngắn giữa các lần xoay tầng giống tay người thật
+
+        function animateLoop(timestamp) {
+            requestAnimationFrame(animateLoop);
+
+            if (appState.gameState === 'IDLE' || appState.gameState === 'RESULT') {
+                // Xoay nhẹ nhàng thư giãn khi chờ để dễ đọc tên trên các mặt
+                if (!isDragging) {
+                    rubikGroup.rotation.y += 0.003;
+                    rubikGroup.rotation.x = Math.sin(timestamp * 0.0008) * 0.2 + 0.35;
+                }
+                updateSliceAnimation();
+            } 
+            else if (appState.gameState === 'SPINNING') {
+                // Tốc độ xoay tổng thể vừa phải, chân thực giống quan sát khối Rubik xoay trên tay
+                spinSpeed.x += (targetSpinSpeed.x - spinSpeed.x) * 0.03;
+                spinSpeed.y += (targetSpinSpeed.y - spinSpeed.y) * 0.03;
+                spinSpeed.z += (targetSpinSpeed.z - spinSpeed.z) * 0.03;
+
+                rubikGroup.rotation.x += spinSpeed.x;
+                rubikGroup.rotation.y += spinSpeed.y;
+                rubikGroup.rotation.z += spinSpeed.z;
+
+                // Xáo trộn các tầng với nhịp điệu tự nhiên (có độ trễ nhẹ giữa các cú xoay)
+                if (!activeSlice) {
+                    if (slicePauseFrames > 0) {
+                        slicePauseFrames--;
+                    } else {
+                        triggerRandomSliceTurn(0.95);
+                        slicePauseFrames = 6;
+                    }
+                }
+                updateSliceAnimation();
+
+                // Phát tiếng lách cách theo nhịp xoay thực tế
+                tickAccumulator += Math.abs(spinSpeed.y);
+                if (tickAccumulator > 0.35) {
+                    soundFX.playTick(400 + Math.random() * 140);
+                    tickAccumulator = 0;
+                }
+            } 
+            else if (appState.gameState === 'DECELERATING') {
+                // Giảm tốc mượt mà rồi dừng hẳn và công bố kết quả
+                const elapsed = timestamp - decelStartTime;
+                const progress = Math.min(elapsed / decelDuration, 1);
+                const easeOut = 1 - Math.pow(1 - progress, 3);
+                const factor = 1 - easeOut;
+
+                spinSpeed.x = initialDecelSpeed.x * factor;
+                spinSpeed.y = initialDecelSpeed.y * factor;
+                spinSpeed.z = initialDecelSpeed.z * factor;
+
+                rubikGroup.rotation.x += spinSpeed.x;
+                rubikGroup.rotation.y += spinSpeed.y;
+                rubikGroup.rotation.z += spinSpeed.z;
+
+                if (!activeSlice && progress < 0.72) {
+                    if (slicePauseFrames > 0) {
+                        slicePauseFrames--;
+                    } else {
+                        triggerRandomSliceTurn(Math.max(0.45, factor * 0.9));
+                        slicePauseFrames = 8;
+                    }
+                }
+                updateSliceAnimation();
+
+                tickAccumulator += Math.abs(spinSpeed.y);
+                if (tickAccumulator > 0.32 && progress < 0.9) {
+                    soundFX.playTick(310 + factor * 180);
+                    tickAccumulator = 0;
+                }
+
+                // Khi hết thời gian giảm tốc -> Dừng hoàn toàn & công bố học sinh may mắn
+                if (progress >= 1 && !activeSlice) {
+                    finalizeStudentSelection();
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        /* ============================================================================
+           4. LOGIC TRÒ CHƠI: START / STOP / CHỌN NGẪU NHIÊN / CHỌN LẠI / LÀM MỚI
+           ============================================================================ */
+
+        // Thuật toán lấy số nguyên ngẫu nhiên thực sự (ưu tiên Crypto API)
+        function getTrueRandomInt(max) {
+            if (window.crypto && window.crypto.getRandomValues) {
+                const array = new Uint32Array(1);
+                window.crypto.getRandomValues(array);
+                return array[0] % max;
+            }
+            return Math.floor(Math.random() * max);
+        }
+
+        // Bấm nút START
+        function startSpinning() {
+            if (appState.gameState === 'SPINNING' || appState.gameState === 'DECELERATING') return;
+
+            // Kiểm tra danh sách trống
+            if (appState.students.length === 0) {
+                showDialog('Danh sách trống', 'Vui lòng nhập danh sách học sinh trước khi bắt đầu vòng xoay!', 'warning');
+                return;
+            }
+
+            // Kiểm tra xem còn học sinh chưa được gọi không
+            const uncalledStudents = appState.students.filter(s => !s.called);
+            if (uncalledStudents.length === 0) {
+                showDialog(
+                    'Đã hoàn thành lượt chơi!',
+                    'Tất cả học sinh trong lớp đều đã được gọi tên. Bạn có muốn LÀM MỚI để bắt đầu lượt chơi mới không?',
+                    'info',
+                    [
+                        { text: 'Để sau', style: 'secondary', action: closeDialog },
+                        { text: 'LÀM MỚI NGAY', style: 'primary', action: () => { closeDialog(); executeRefreshRound(); } }
+                    ]
+                );
+                return;
+            }
+
+            // Ẩn overlay kết quả cũ nếu đang mở
+            dismissResultOverlay();
+
+            // Chuyển sang trạng thái SPINNING
+            appState.gameState = 'SPINNING';
+            
+            // Thiết lập tốc độ xoay vừa phải, chân thực giống ngoài đời thực
+            const dirX = Math.random() > 0.5 ? 1 : -1;
+            const dirY = Math.random() > 0.5 ? 1 : -1;
+            const dirZ = Math.random() > 0.5 ? 1 : -1;
+            spinSpeed = { x: 0.01 * dirX, y: 0.015 * dirY, z: 0.008 * dirZ };
+            targetSpinSpeed = { x: 0.036 * dirX, y: 0.052 * dirY, z: 0.024 * dirZ };
+            slicePauseFrames = 0;
+
+            soundFX.playStartSound();
+
+            // Cập nhật giao diện
+            document.getElementById('rubik-glow').classList.add('spinning');
+            document.getElementById('btn-start').disabled = true;
+            document.getElementById('btn-stop').disabled = false;
+            document.getElementById('btn-reselect').classList.add('hidden');
+            document.getElementById('btn-open-modal').disabled = true;
+            document.getElementById('btn-refresh').disabled = true;
+
+            const statusText = document.getElementById('status-text');
+            statusText.innerHTML = `<i class="fa-solid fa-spinner fa-spin text-amber-400 mr-2"></i> <span class="text-amber-300 font-black animate-pulse">ĐANG TÌM KIẾM NHÂN VẬT MAY MẮN...</span>`;
+        }
+
+        // Bấm nút STOP
+        function stopSpinning() {
+            if (appState.gameState !== 'SPINNING') return;
+
+            appState.gameState = 'DECELERATING';
+            decelStartTime = performance.now();
+            decelDuration = 2200 + getTrueRandomInt(600); // Ngẫu nhiên từ 2.2s đến 2.8s
+            initialDecelSpeed = { ...spinSpeed };
+
+            soundFX.playStopTriggerSound();
+
+            document.getElementById('btn-stop').disabled = true;
+            document.getElementById('status-text').innerHTML = `<i class="fa-solid fa-hourglass-half text-rose-400 mr-2"></i> <span class="text-rose-300 font-bold">ĐANG GIẢM TỐC... CHUẨN BỊ CÔNG BỐ!</span>`;
+        }
+
+        // Hoàn tất dừng xoay & Chọn ngẫu nhiên học sinh
+        function finalizeStudentSelection() {
+            const uncalledStudents = appState.students.filter(s => !s.called);
+
+            if (uncalledStudents.length === 0) {
+                appState.gameState = 'IDLE';
+                updateAllUI();
+                return;
+            }
+
+            // Chọn ngẫu nhiên thực sự 1 học sinh trong danh sách chưa được gọi
+            const randomIndex = getTrueRandomInt(uncalledStudents.length);
+            const chosenStudent = uncalledStudents[randomIndex];
+
+            // Đánh dấu học sinh đã được gọi
+            chosenStudent.called = true;
+            appState.lastSelectedId = chosenStudent.id;
+            appState.gameState = 'RESULT';
+
+            // Hiệu ứng âm thanh & pháo hoa
+            soundFX.playWinFanfare();
+            fireCelebrationConfetti();
+
+            // Cập nhật giao diện kết quả lớn ở chính giữa
+            document.getElementById('rubik-glow').classList.remove('spinning');
+            document.getElementById('winner-name-display').textContent = chosenStudent.name;
+            
+            const resultOverlay = document.getElementById('result-overlay');
+            const resultCard = document.getElementById('result-card');
+            resultOverlay.classList.remove('hidden');
+            resultCard.classList.remove('animate-winner');
+            void resultCard.offsetWidth; // Trigger reflow để chạy lại animation
+            resultCard.classList.add('animate-winner');
+
+            // Mở khóa các nút điều khiển
+            document.getElementById('btn-start').disabled = false;
+            document.getElementById('btn-stop').disabled = true;
+            document.getElementById('btn-reselect').classList.remove('hidden');
+            document.getElementById('btn-open-modal').disabled = false;
+            document.getElementById('btn-refresh').disabled = false;
+
+            // Kiểm tra xem đã hết danh sách chưa
+            const remainingAfter = appState.students.filter(s => !s.called).length;
+            if (remainingAfter === 0) {
+                document.getElementById('status-text').innerHTML = `<span class="text-amber-300 font-black"><i class="fa-solid fa-trophy mr-1.5"></i> ĐÃ HOÀN THÀNH LƯỢT CHƠI! Tất cả học sinh đã được gọi tên.</span>`;
+            } else {
+                document.getElementById('status-text').innerHTML = `Người được chọn: <span class="text-yellow-300 font-black uppercase">${escapeHTML(chosenStudent.name)}</span> — Nhấn <span class="text-emerald-400 font-bold">START</span> cho lượt tiếp theo!`;
+            }
+
+            updateAllUI();
+        }
+
+        // Hiệu ứng pháo hoa chúc mừng
+        function fireCelebrationConfetti() {
+            if (typeof confetti === 'function') {
+                confetti({
+                    particleCount: 90,
+                    spread: 75,
+                    origin: { y: 0.55 },
+                    colors: ['#facc15', '#ef4444', '#22c55e', '#3b82f6', '#ffffff']
+                });
+            }
+        }
+
+        function dismissResultOverlay() {
+            document.getElementById('result-overlay').classList.add('hidden');
+        }
+
+        // Chức năng CHỌN LẠI: Hủy kết quả vừa chọn và hoàn trả học sinh vào danh sách chưa gọi
+        function reselectLastStudent() {
+            if (!appState.lastSelectedId || appState.gameState === 'SPINNING' || appState.gameState === 'DECELERATING') return;
+
+            const student = appState.students.find(s => s.id === appState.lastSelectedId);
+            if (student) {
+                student.called = false;
+                showToast(`Đã hoàn trả "${student.name}" về danh sách chưa gọi`);
+            }
+
+            appState.lastSelectedId = null;
+            appState.gameState = 'IDLE';
+            dismissResultOverlay();
+            document.getElementById('btn-reselect').classList.add('hidden');
+            document.getElementById('status-text').innerHTML = `Đã hủy kết quả vừa rồi. Nhấn <span class="text-emerald-400 font-black">START</span> để xoay chọn lại!`;
+            updateAllUI();
+        }
+
+        // Chức năng LÀM MỚI: Đưa toàn bộ học sinh về trạng thái chưa được chọn
+        function confirmRefreshRound() {
+            if (appState.gameState === 'SPINNING' || appState.gameState === 'DECELERATING') return;
+
+            const calledCount = appState.students.filter(s => s.called).length;
+            if (calledCount === 0) {
+                showToast('Tất cả học sinh đều đang ở trạng thái sẵn sàng!');
+                return;
+            }
+
+            showDialog(
+                'Làm mới lượt chơi?',
+                `Hệ thống sẽ đưa toàn bộ ${appState.students.length} học sinh trở về trạng thái "Chưa được gọi" để bắt đầu lượt chơi mới.`,
+                'info',
+                [
+                    { text: 'Hủy bỏ', style: 'secondary', action: closeDialog },
+                    { text: 'Đồng ý làm mới', style: 'primary', action: () => { closeDialog(); executeRefreshRound(); } }
+                ]
+            );
+        }
+
+        function executeRefreshRound() {
+            appState.students.forEach(s => s.called = false);
+            appState.lastSelectedId = null;
+            appState.gameState = 'IDLE';
+            dismissResultOverlay();
+            document.getElementById('btn-reselect').classList.add('hidden');
+            document.getElementById('status-text').innerHTML = `Đã làm mới danh sách! Nhấn <span class="text-emerald-400 font-black">START</span> để bắt đầu.`;
+            updateAllUI();
+            showToast('Đã làm mới lượt chơi thành công!');
+        }
+
+        /* ============================================================================
+           5. QUẢN LÝ GIAO DIỆN SIDEBAR & DANH SÁCH HỌC SINH
+           ============================================================================ */
+        function toggleSidebar() {
+            appState.sidebarVisible = !appState.sidebarVisible;
+            const sidebar = document.getElementById('sidebar-panel');
+            const icon = document.getElementById('icon-toggle-sidebar');
+            const text = document.getElementById('text-toggle-sidebar');
+
+            if (appState.sidebarVisible) {
+                sidebar.classList.remove('hidden');
+                icon.className = 'fa-solid fa-eye-slash text-sky-400';
+                text.textContent = 'ẨN DANH SÁCH';
+            } else {
+                sidebar.classList.add('hidden');
+                icon.className = 'fa-solid fa-eye text-amber-400';
+                text.textContent = 'HIỆN DANH SÁCH';
+            }
+            // Cập nhật lại kích thước canvas 3D sau khi thay đổi bố cục
+            setTimeout(onWindowResize, 50);
+        }
+
+        function switchSidebarTab(tab) {
+            appState.activeTab = tab;
+            const tabRem = document.getElementById('tab-remaining');
+            const tabCal = document.getElementById('tab-called');
+
+            if (tab === 'remaining') {
+                tabRem.className = 'flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-bold bg-emerald-600 text-white shadow transition';
+                tabCal.className = 'flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-bold text-slate-400 hover:text-white transition';
+            } else {
+                tabCal.className = 'flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-bold bg-amber-600 text-white shadow transition';
+                tabRem.className = 'flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-bold text-slate-400 hover:text-white transition';
+            }
+            renderSidebarList();
+        }
+
+        function updateAllUI() {
+            const total = appState.students.length;
+            const calledList = appState.students.filter(s => s.called);
+            const remainingList = appState.students.filter(s => !s.called);
+
+            document.getElementById('stat-total').textContent = total;
+            document.getElementById('stat-remaining').textContent = remainingList.length;
+            document.getElementById('stat-called').textContent = calledList.length;
+
+            document.getElementById('tab-count-remaining').textContent = remainingList.length;
+            document.getElementById('tab-count-called').textContent = calledList.length;
+            document.getElementById('modal-total-count').textContent = `${total} / ${MAX_RUBIK_STICKERS} ô mặt Rubik`;
+
+            // Vô hiệu hóa nút START nếu danh sách trống
+            if (appState.gameState === 'IDLE' || appState.gameState === 'RESULT') {
+                document.getElementById('btn-start').disabled = (total === 0);
+            }
+
+            // Cập nhật lại tên và trạng thái hiển thị trực tiếp trên 54 ô mặt của khối Rubik 3D
+            if (rubikGroup && (appState.gameState === 'IDLE' || appState.gameState === 'RESULT')) {
+                buildRubiksCube();
+            }
+
+            renderSidebarList();
+            renderModalStudentList();
+        }
+
+        function renderSidebarList() {
+            const container = document.getElementById('sidebar-list-container');
+            const list = appState.activeTab === 'remaining'
+                ? appState.students.filter(s => !s.called)
+                : appState.students.filter(s => s.called);
+
+            if (list.length === 0) {
+                const emptyMsg = appState.activeTab === 'remaining'
+                    ? 'Không còn học sinh nào chưa được gọi.'
+                    : 'Chưa có học sinh nào được gọi tên.';
+                container.innerHTML = `
+                    <div class="h-40 flex flex-col items-center justify-center text-slate-500 text-center p-4">
+                        <i class="fa-regular fa-folder-open text-3xl mb-2 opacity-60"></i>
+                        <p class="text-xs sm:text-sm">${emptyMsg}</p>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = list.map((stu, idx) => {
+                const badgeColor = stu.called
+                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                    : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30';
+                const statusIcon = stu.called
+                    ? '<i class="fa-solid fa-circle-check text-amber-400"></i>'
+                    : '<i class="fa-regular fa-clock text-emerald-400"></i>';
+
+                return `
+                    <div class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-800/70 border border-slate-700/70 hover:border-slate-500 transition">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <span class="w-6 h-6 rounded-lg ${badgeColor} border text-xs font-bold flex items-center justify-center shrink-0">
+                                ${idx + 1}
+                            </span>
+                            <span class="text-sm font-semibold text-slate-100 truncate">${escapeHTML(stu.name)}</span>
+                        </div>
+                        <div class="shrink-0 ml-2 text-sm">${statusIcon}</div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        /* ============================================================================
+           6. MODAL QUẢN LÝ DANH SÁCH (CÓ BẢO VỆ MẬT KHẨU Phuong123@)
+           ============================================================================ */
+        function openManageModal() {
+            if (appState.gameState === 'SPINNING' || appState.gameState === 'DECELERATING') return;
+            isManageUnlocked = false;
+            const pwInput = document.getElementById('input-admin-password');
+            const errMsg = document.getElementById('password-error-msg');
+            pwInput.value = '';
+            errMsg.classList.add('hidden');
+            document.getElementById('password-modal').classList.remove('hidden');
+            setTimeout(() => pwInput.focus(), 80);
+        }
+
+        function closePasswordModal() {
+            document.getElementById('password-modal').classList.add('hidden');
+        }
+
+        function verifyAdminPassword() {
+            const pwInput = document.getElementById('input-admin-password');
+            const errMsg = document.getElementById('password-error-msg');
+            if (pwInput.value === ADMIN_PASSWORD) {
+                isManageUnlocked = true;
+                closePasswordModal();
+                document.getElementById('manage-modal').classList.remove('hidden');
+                renderModalStudentList();
+            } else {
+                errMsg.classList.remove('hidden');
+                pwInput.select();
+            }
+        }
+
+        function closeManageModal() {
+            isManageUnlocked = false;
+            document.getElementById('manage-modal').classList.add('hidden');
+            updateAllUI();
+        }
+
+        function addSingleStudent() {
+            if (!isManageUnlocked) return;
+            const input = document.getElementById('input-single-student');
+            const name = input.value.trim();
+            if (!name) {
+                showToast('Vui lòng nhập tên học sinh!', 'error');
+                return;
+            }
+            if (appState.students.length >= MAX_RUBIK_STICKERS) {
+                showToast(`Khối Rubik 3x3x3 chỉ có tối đa ${MAX_RUBIK_STICKERS} ô mặt!`, 'error');
+                return;
+            }
+
+            appState.students.push({
+                id: 'stu_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+                name: name,
+                called: false
+            });
+
+            input.value = '';
+            input.focus();
+            updateAllUI();
+            showToast(`Đã thêm học sinh: ${name}`);
+        }
+
+        function importBulkStudents(replaceAll) {
+            if (!isManageUnlocked) return;
+            const textarea = document.getElementById('textarea-bulk-students');
+            const rawText = textarea.value;
+            let lines = rawText.split(/\r?\n/)
+                .map(line => line.trim())
+                .filter(line => line.length > 0);
+
+            if (lines.length === 0) {
+                showToast('Vui lòng dán ít nhất một tên học sinh!', 'error');
+                return;
+            }
+
+            const availableSlots = replaceAll
+                ? MAX_RUBIK_STICKERS
+                : Math.max(0, MAX_RUBIK_STICKERS - appState.students.length);
+
+            if (availableSlots === 0) {
+                showToast(`Danh sách đã đạt tối đa ${MAX_RUBIK_STICKERS} ô mặt Rubik!`, 'error');
+                return;
+            }
+
+            let truncatedMsg = '';
+            if (lines.length > availableSlots) {
+                lines = lines.slice(0, availableSlots);
+                truncatedMsg = ` (Đã giới hạn tối đa ${MAX_RUBIK_STICKERS} ô mặt Rubik)`;
+            }
+
+            const newEntries = lines.map((name, idx) => ({
+                id: 'stu_' + Date.now() + '_' + idx + '_' + Math.random().toString(36).substr(2, 4),
+                name: name,
+                called: false
+            }));
+
+            if (replaceAll) {
+                appState.students = newEntries;
+                appState.lastSelectedId = null;
+                dismissResultOverlay();
+                document.getElementById('btn-reselect').classList.add('hidden');
+                showToast(`Đã thay thế bằng danh sách mới (${newEntries.length} học sinh)${truncatedMsg}`);
+            } else {
+                appState.students.push(...newEntries);
+                showToast(`Đã thêm ${newEntries.length} học sinh vào danh sách${truncatedMsg}`);
+            }
+
+            textarea.value = '';
+            updateAllUI();
+        }
+
+        function updateStudentName(id, newName) {
+            if (!isManageUnlocked) return;
+            const trimmed = newName.trim();
+            const stu = appState.students.find(s => s.id === id);
+            if (!stu) return;
+
+            if (!trimmed) {
+                // Nếu xóa trắng tên thì khôi phục lại tên cũ
+                renderModalStudentList();
+                return;
+            }
+            stu.name = trimmed;
+            updateAllUI();
+        }
+
+        function deleteStudent(id) {
+            if (!isManageUnlocked) return;
+            appState.students = appState.students.filter(s => s.id !== id);
+            if (appState.lastSelectedId === id) {
+                appState.lastSelectedId = null;
+                document.getElementById('btn-reselect').classList.add('hidden');
+            }
+            updateAllUI();
+        }
+
+        function loadSampleStudents() {
+            if (!isManageUnlocked) return;
+            appState.students = SAMPLE_STUDENTS.map((name, idx) => ({
+                id: 'stu_' + Date.now() + '_' + idx,
+                name: name,
+                called: false
+            }));
+            appState.lastSelectedId = null;
+            dismissResultOverlay();
+            document.getElementById('btn-reselect').classList.add('hidden');
+            updateAllUI();
+            showToast(`Đã nạp danh sách mẫu đầy đủ ${SAMPLE_STUDENTS.length} học sinh (54 mặt Rubik)`);
+        }
+
+        function clearAllStudents() {
+            if (!isManageUnlocked || appState.students.length === 0) return;
+            showDialog(
+                'Xóa toàn bộ danh sách?',
+                'Bạn có chắc chắn muốn xóa tất cả học sinh khỏi danh sách hiện tại không?',
+                'warning',
+                [
+                    { text: 'Hủy', style: 'secondary', action: closeDialog },
+                    {
+                        text: 'Xóa toàn bộ',
+                        style: 'danger',
+                        action: () => {
+                            appState.students = [];
+                            appState.lastSelectedId = null;
+                            dismissResultOverlay();
+                            document.getElementById('btn-reselect').classList.add('hidden');
+                            closeDialog();
+                            updateAllUI();
+                            showToast('Đã xóa toàn bộ danh sách học sinh');
+                        }
+                    }
+                ]
+            );
+        }
+
+        function renderModalStudentList() {
+            const container = document.getElementById('modal-student-list');
+            if (appState.students.length === 0) {
+                container.innerHTML = `
+                    <div class="h-full flex flex-col items-center justify-center text-slate-500 text-center p-6">
+                        <i class="fa-solid fa-user-slash text-3xl mb-2 opacity-60"></i>
+                        <p class="text-sm">Danh sách đang trống. Hãy thêm học sinh ở khung bên trái.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = appState.students.map((stu, index) => `
+                <div class="flex items-center gap-2 bg-slate-900/90 border border-slate-700/80 px-3 py-2 rounded-xl group hover:border-indigo-500/60 transition">
+                    <span class="text-xs font-bold text-slate-400 w-6 text-center">${index + 1}.</span>
+                    <input type="text" value="${escapeHTML(stu.name)}"
+                        onchange="updateStudentName('${stu.id}', this.value)"
+                        class="flex-1 bg-transparent text-sm font-semibold text-white focus:outline-none focus:bg-slate-800 px-2 py-1 rounded-lg">
+                    ${stu.called ? '<span class="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">Đã gọi</span>' : ''}
+                    <button onclick="deleteStudent('${stu.id}')" title="Xóa tên này"
+                        class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 text-slate-400 hover:text-white flex items-center justify-center transition">
+                        <i class="fa-solid fa-trash text-xs"></i>
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        /* ============================================================================
+           7. TIỆN ÍCH DIALOG & TOAST THÔNG BÁO
+           ============================================================================ */
+        function showDialog(title, message, type = 'info', buttons = null) {
+            const dialog = document.getElementById('custom-dialog');
+            const titleEl = document.getElementById('dialog-title');
+            const msgEl = document.getElementById('dialog-message');
+            const iconEl = document.getElementById('dialog-icon');
+            const actionsEl = document.getElementById('dialog-actions');
+
+            titleEl.textContent = title;
+            msgEl.textContent = message;
+
+            if (type === 'warning') {
+                iconEl.className = 'w-12 h-12 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center mx-auto mb-3 text-2xl';
+                iconEl.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i>';
+            } else {
+                iconEl.className = 'w-12 h-12 rounded-full bg-sky-500/20 text-sky-400 flex items-center justify-center mx-auto mb-3 text-2xl';
+                iconEl.innerHTML = '<i class="fa-solid fa-circle-info"></i>';
+            }
+
+            actionsEl.innerHTML = '';
+            const btnList = buttons || [{ text: 'Đã hiểu', style: 'primary', action: closeDialog }];
+
+            btnList.forEach(btn => {
+                const buttonEl = document.createElement('button');
+                buttonEl.textContent = btn.text;
+                if (btn.style === 'danger') {
+                    buttonEl.className = 'px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm transition';
+                } else if (btn.style === 'secondary') {
+                    buttonEl.className = 'px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-300 font-bold text-sm transition';
+                } else {
+                    buttonEl.className = 'px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm transition';
+                }
+                buttonEl.onclick = btn.action;
+                actionsEl.appendChild(buttonEl);
+            });
+
+            dialog.classList.remove('hidden');
+        }
+
+        function closeDialog() {
+            document.getElementById('custom-dialog').classList.add('hidden');
+        }
+
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const borderClass = type === 'error' ? 'border-rose-500/60 text-rose-200' : 'border-emerald-500/60 text-emerald-200';
+            const iconHtml = type === 'error'
+                ? '<i class="fa-solid fa-circle-xmark text-rose-400"></i>'
+                : '<i class="fa-solid fa-circle-check text-emerald-400"></i>';
+
+            toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl bg-slate-900/95 border ${borderClass} shadow-xl text-xs sm:text-sm font-semibold transition-all duration-300 transform translate-y-2 opacity-0`;
+            toast.innerHTML = `${iconHtml}<span>${escapeHTML(message)}</span>`;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 2600);
+        }
+
+        function escapeHTML(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        /* ============================================================================
+           8. KHỞI CHẠY ỨNG DỤNG KHI TẢI TRANG HOÀN TẤT
+           ============================================================================ */
+        window.onload = function () {
+            initDefaultData();
+            initRubik3D();
+            requestAnimationFrame(animateLoop);
+        };
+    </script>
+</body>
+</html>
